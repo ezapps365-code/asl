@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#2563eb" />
+  <title>EduConduit PWA</title>
+  <link rel="manifest" href="manifest.json" />
+  <style>
+    :root { --bg: #f8fafc; --card: #ffffff; --primary: #2563eb; --text: #0f172a; --muted: #64748b; --border: #e2e8f0; }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
+    .container { max-width: 720px; margin: 0 auto; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.05); }
+    h1, h2, h3 { margin: 0 0 10px; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin: 10px 0 4px; }
+    input, select, textarea, button { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); font-size: 0.95rem; }
+    button { background: var(--primary); color: #fff; border: none; font-weight: 600; cursor: pointer; margin-top: 12px; }
+    button.secondary { background: #e2e8f0; color: var(--text); }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; }
+    .row > * { flex: 1; min-width: 140px; }
+    .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; background: #dbeafe; color: #1e40af; }
+    .hidden { display: none; }
+    .status-bar { display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem; margin-bottom: 12px; color: var(--muted); }
+    .quiz-q { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px; }
+    .choice { display: flex; align-items: center; gap: 8px; margin: 6px 0; cursor: pointer; }
+    .choice input { width: auto; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="status-bar">
+      <span id="netStatus">● Checking network...</span>
+      <span id="queueCount">Queued: 0</span>
+    </div>
+
+    <!-- LOGIN VIEW -->
+    <div id="loginView" class="card">
+      <h1>EduConduit</h1>
+      <label>Role</label>
+      <select id="loginRole">
+        <option value="student">Student (LRN + PIN)</option>
+        <option value="teacher">Teacher (ID/Email + PIN)</option>
+      </select>
+      <label id="idLabel">LRN</label>
+      <input id="loginId" placeholder="Enter 12-digit LRN" />
+      <label>PIN</label>
+      <input id="loginPin" type="password" placeholder="Enter PIN" />
+      <button onclick="login()">Log In</button>
+      <p id="loginErr" style="color:#dc2626;font-size:.85rem;"></p>
+    </div>
+
+    <!-- DASHBOARD VIEW -->
+    <div id="appView" class="hidden">
+      <div class="card row" style="align-items:center;">
+        <div>
+          <h2 id="userGreeting">Welcome</h2>
+          <span class="badge" id="userMeta"></span>
+        </div>
+        <div style="flex:0 0 auto;">
+          <button class="secondary" style="margin:0;" onclick="logout()">Log Out</button>
+        </div>
+      </div>
+
+      <!-- TEACHER UPLOAD PANEL -->
+      <div id="teacherPanel" class="card hidden">
+        <h3>Upload Reading Material & Quiz</h3>
+        <div class="row">
+          <div><label>Title</label><input id="matTitle" placeholder="Lesson Title" /></div>
+          <div>
+            <label>Subject</label>
+            <select id="matSubject">
+              <option>Mathematics</option><option>Science</option><option>English</option>
+              <option>Filipino</option><option>Araling Panlipunan</option><option>MAPEH</option>
+              <option>TLE</option><option>Values Education</option>
+            </select>
+          </div>
+        </div>
+        <label>Reading Content (HTML or plain text)</label>
+        <textarea id="matContent" rows="4" placeholder="Paste lesson text here..."></textarea>
+        <label>Quiz JSON Array</label>
+        <textarea id="matQuiz" rows="4">[{"q_id":"Q1","question":"2 + 2 = ?","choices":["3","4","5"],"answer_index":1,"points":1}]</textarea>
+        <button onclick="uploadMaterial()">Save to Drive & Index</button>
+      </div>
+
+      <!-- MATERIALS LIST -->
+      <div class="card">
+        <div class="row" style="align-items:center;">
+          <h3 style="margin:0;">Materials</h3>
+          <div style="flex:0 0 auto;"><button class="secondary" style="margin:0;" onclick="syncAll()">Sync Now</button></div>
+        </div>
+        <div id="materialsList" style="margin-top:10px;"></div>
+      </div>
+
+      <!-- READER & QUIZ VIEW -->
+      <div id="readerView" class="card hidden">
+        <button class="secondary" onclick="closeReader()" style="width:auto;margin:0 0 10px;">← Back</button>
+        <h2 id="readTitle"></h2>
+        <div id="readBody" style="line-height:1.6;"></div>
+        <div id="quizArea"></div>
+        <button onclick="submitQuiz()">Submit Quiz</button>
+      </div>
+    </div>
+  </div>
+
+<script>
+const API_URL = 'https://script.google.com/macros/s/AKfycbwXwYRVaVl4Mvzxf-tL2ZTuy1EdhYmvqM_ZQkwkWGaGyf9JTkAoQ6j0Mfux4B7c6spZmw/exec';
+let currentUser = JSON.parse(localStorage.getItem('ec_user') || 'null');
+let activeMaterial = null;
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('./sw.js').catch(console.error);
+}
+
+document.getElementById('loginRole').addEventListener('change', e => {
+  const isStudent = e.target.value === 'student';
+  document.getElementById('idLabel').textContent = isStudent ? 'LRN' : 'Teacher ID / Email';
+  document.getElementById('loginId').placeholder = isStudent ? 'Enter 12-digit LRN' : 'Enter ID or email';
+});
+
+function updateStatus() {
+  const online = navigator.onLine;
+  document.getElementById('netStatus').textContent = online ? '● Online' : '● Offline Mode';
+  document.getElementById('netStatus').style.color = online ? '#16a34a' : '#d97706';
+  const q = JSON.parse(localStorage.getItem('ec_queue') || '[]');
+  document.getElementById('queueCount').textContent = `Queued: ${q.length}`;
+}
+
+window.addEventListener('online', () => { updateStatus(); flushQueue(); });
+window.addEventListener('offline', updateStatus);
+
+async function api(payload) {
+  const res = await fetch(API_URL, {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+  return res.json();
+}
+
+async function login() {
+  const role = document.getElementById('loginRole').value;
+  const identifier = document.getElementById('loginId').value.trim();
+  const pin = document.getElementById('loginPin').value.trim();
+  document.getElementById('loginErr').textContent = '';
+
+  try {
+    const data = await api({ action: 'login', role, identifier, pin });
+    if (!data.ok) return document.getElementById('loginErr').textContent = data.error;
+    currentUser = data.user;
+    localStorage.setItem('ec_user', JSON.stringify(currentUser));
+    renderApp();
+  } catch {
+    document.getElementById('loginErr').textContent = 'Cannot reach server. Check your connection.';
+  }
+}
+
+function logout() {
+  localStorage.removeItem('ec_user');
+  currentUser = null;
+  document.getElementById('appView').classList.add('hidden');
+  document.getElementById('loginView').classList.remove('hidden');
+}
+
+function renderApp() {
+  if (!currentUser) return;
+  document.getElementById('loginView').classList.add('hidden');
+  document.getElementById('appView').classList.remove('hidden');
+  document.getElementById('userGreeting').textContent = currentUser.name;
+  document.getElementById('userMeta').textContent =
+    `${currentUser.role.toUpperCase()} • ${currentUser.grade_level} • ${currentUser.subject || currentUser.section}`;
+  document.getElementById('teacherPanel').classList.toggle('hidden', currentUser.role !== 'teacher');
+  loadMaterials();
+  flushQueue();
+}
+
+async function loadMaterials() {
+  const cacheKey = 'ec_materials_cache';
+  let list = JSON.parse(localStorage.getItem(cacheKey) || '[]');
+  if (navigator.onLine) {
+    try {
+      const data = await api({ action: 'listMaterials', user: currentUser });
+      if (data.ok) {
+        list = data.materials;
+        localStorage.setItem(cacheKey, JSON.stringify(list));
+      }
+    } catch {}
+  }
+  const el = document.getElementById('materialsList');
+  if (!list.length) return el.innerHTML = '<p style="color:#64748b;">No materials available yet.</p>';
+  el.innerHTML = list.map(m => `
+    <div style="border-top:1px solid var(--border);padding:10px 0;display:flex;justify-content:space-between;align-items:center;gap:8px;">
+      <div><strong>${m.title}</strong><br><small style="color:var(--muted)">${m.grade_level} • ${m.subject}</small></div>
+      <div style="display:flex;gap:6px;">
+        <button style="margin:0;width:auto;" onclick="openMaterial('${m.material_id}')">Open</button>
+        ${currentUser.role === 'teacher' ? `<button class="secondary" style="margin:0;width:auto;" onclick="shareMaterial('${m.material_id}','${m.grade_level}','${m.subject}')">Share</button>` : ''}
+      </div>
+    </div>
+  `).join('');
+}
+
+async function openMaterial(materialId) {
+  const cacheKey = `ec_mat_${materialId}`;
+  let mat = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+  if (navigator.onLine) {
+    try {
+      const data = await api({ action: 'getMaterial', material_id: materialId });
+      if (data.ok) {
+        mat = data.material;
+        localStorage.setItem(cacheKey, JSON.stringify(mat));
+      }
+    } catch {}
+  }
+  if (!mat) return alert('Material not cached yet. Connect online once to download.');
+  activeMaterial = mat;
+  document.getElementById('readTitle').textContent = mat.title;
+  document.getElementById('readBody').innerHTML = mat.reading_content || '';
+  document.getElementById('quizArea').innerHTML = (mat.quiz || []).map((q, idx) => `
+    <div class="quiz-q">
+      <strong>${idx + 1}. ${q.question}</strong>
+      ${q.choices.map((c, ci) => `
+        <label class="choice"><input type="radio" name="${q.q_id}" value="${ci}" /> ${c}</label>
+      `).join('')}
+    </div>
+  `).join('');
+  document.getElementById('readerView').classList.remove('hidden');
+}
+
+function closeReader() {
+  document.getElementById('readerView').classList.add('hidden');
+}
+
+async function uploadMaterial() {
+  const payload = {
+    title: document.getElementById('matTitle').value.trim(),
+    grade_level: currentUser.grade_level,
+    subject: document.getElementById('matSubject').value,
+    reading_content: document.getElementById('matContent').value,
+    quiz: JSON.parse(document.getElementById('matQuiz').value || '[]')
+  };
+  const res = await api({ action: 'uploadMaterial', user: currentUser, payload });
+  alert(res.ok ? 'Uploaded! ID: ' + res.material_id : res.error);
+  loadMaterials();
+}
+
+async function shareMaterial(id, grade, subject) {
+  const res = await api({
+    action: 'shareMaterial', user: currentUser,
+    material_id: id, target_grade: grade, target_subject: subject
+  });
+  alert(res.ok ? 'Shared with co-teachers in ' + grade + ' ' + subject : res.error);
+}
+
+async function submitQuiz() {
+  if (!activeMaterial) return;
+  let score = 0;
+  const answers = {};
+  (activeMaterial.quiz || []).forEach(q => {
+    const checked = document.querySelector(`input[name="${q.q_id}"]:checked`);
+    const val = checked ? Number(checked.value) : null;
+    answers[q.q_id] = val;
+    if (val === q.answer_index) score += Number(q.points || 1);
+  });
+
+  const tx = {
+    action: 'submitQuiz',
+    client_tx_id: `TX-${currentUser.lrn || currentUser.user_id}-${Date.now()}`,
+    material_id: activeMaterial.material_id,
+    student_lrn: currentUser.lrn || currentUser.user_id,
+    student_name: currentUser.name,
+    grade_level: currentUser.grade_level,
+    subject: activeMaterial.subject,
+    score,
+    total_items: (activeMaterial.quiz || []).length,
+    answers,
+    submitted_at: new Date().toISOString()
+  };
+
+  if (navigator.onLine) {
+    try {
+      const res = await api(tx);
+      if (res.ok) {
+        alert(`Submitted! Score: ${score}/${tx.total_items}`);
+        return closeReader();
+      }
+    } catch {}
+  }
+
+  // Queue offline
+  const q = JSON.parse(localStorage.getItem('ec_queue') || '[]');
+  q.push(tx);
+  localStorage.setItem('ec_queue', JSON.stringify(q));
+  updateStatus();
+  alert(`Saved offline! Score: ${score}/${tx.total_items}. Will auto-sync when online.`);
+  closeReader();
+}
+
+async function flushQueue() {
+  if (!navigator.onLine) return;
+  const q = JSON.parse(localStorage.getItem('ec_queue') || '[]');
+  if (!q.length) return;
+  const remaining = [];
+  for (const item of q) {
+    try {
+      const res = await api(item);
+      if (!res.ok) remaining.push(item);
+    } catch {
+      remaining.push(item);
+    }
+  }
+  localStorage.setItem('ec_queue', JSON.stringify(remaining));
+  updateStatus();
+}
+
+function syncAll() {
+  flushQueue();
+  loadMaterials();
+}
+
+updateStatus();
+if (currentUser) renderApp();
+</script>
+</body>
+</html>
