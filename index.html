@@ -6,26 +6,36 @@
   <meta name="theme-color" content="#2563eb" />
   <title>EduConduit PWA</title>
   <link rel="manifest" href="manifest.json" />
+  <!-- Libraries to read .docx and .pdf questionnaires directly in the browser -->
+  <script src="https://unpkg.com/mammoth/mammoth.browser.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
   <style>
     :root { --bg: #f8fafc; --card: #ffffff; --primary: #2563eb; --text: #0f172a; --muted: #64748b; --border: #e2e8f0; }
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
-    .container { max-width: 720px; margin: 0 auto; }
+    .container { max-width: 780px; margin: 0 auto; }
     .card { background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 18px; margin-bottom: 14px; box-shadow: 0 1px 3px rgba(0,0,0,.05); }
     h1, h2, h3 { margin: 0 0 10px; }
-    label { display: block; font-size: 0.85rem; color: var(--muted); margin: 10px 0 4px; }
+    label { display: block; font-size: 0.85rem; color: var(--muted); margin: 10px 0 4px; font-weight: 500; }
     input, select, textarea, button { width: 100%; padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border); font-size: 0.95rem; }
+    input[type="file"] { background: #f8fafc; padding: 8px; cursor: pointer; }
     button { background: var(--primary); color: #fff; border: none; font-weight: 600; cursor: pointer; margin-top: 12px; }
     button.secondary { background: #e2e8f0; color: var(--text); }
+    button.outline { background: transparent; color: var(--primary); border: 1px solid var(--primary); }
     .row { display: flex; gap: 10px; flex-wrap: wrap; }
     .row > * { flex: 1; min-width: 140px; }
     .badge { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 0.75rem; background: #dbeafe; color: #1e40af; }
     .hidden { display: none; }
     .status-bar { display: flex; justify-content: space-between; align-items: center; font-size: 0.85rem; margin-bottom: 12px; color: var(--muted); }
     .quiz-q { border-top: 1px solid var(--border); padding-top: 12px; margin-top: 12px; }
-    .choice { display: flex; align-items: center; gap: 8px; margin: 6px 0; cursor: pointer; }
+    .choice { display: flex; align-items: center; gap: 8px; margin: 6px 0; cursor: pointer; font-weight: 400; color: var(--text); }
     .choice input { width: auto; }
     .link-btn { background: none; color: var(--primary); font-weight: 500; text-decoration: underline; padding: 6px; margin-top: 8px; }
+    .preview-box { border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin-top: 10px; background: #f8fafc; max-height: 320px; overflow-y: auto; }
+    .viewer-frame { width: 100%; height: 480px; border: 1px solid var(--border); border-radius: 8px; margin-top: 10px; background: #fff; }
+    .dl-bar { display: flex; gap: 10px; flex-wrap: wrap; margin: 12px 0; }
+    .dl-bar a { flex: 1; min-width: 180px; text-align: center; text-decoration: none; padding: 10px 12px; border-radius: 8px; font-weight: 600; font-size: 0.9rem; background: #eff6ff; color: #1d4ed8; border: 1px solid #bfdbfe; }
+    .hint { font-size: 0.78rem; color: var(--muted); margin-top: 4px; }
   </style>
 </head>
 <body>
@@ -71,8 +81,9 @@
         <label>Email</label>
         <input id="regEmail" type="email" placeholder="teacher@school.edu" />
       </div>
-      <label>Grade Level(s)</label>
-      <input id="regGrade" placeholder="e.g., 8 or 8,10" />
+      <label id="regGradeLabel">Student Grade Level</label>
+      <input id="regGrade" placeholder="e.g., 8 (or 8,10 if multigrade)" />
+      <div id="regGradeHint" class="hint">Enter the grade level of the student(s) so matching lessons appear.</div>
       <div id="regSubjectWrap" class="hidden">
         <label>Subject(s)</label>
         <input id="regSubject" placeholder="e.g., math, tle" />
@@ -100,25 +111,42 @@
         </div>
       </div>
 
-      <!-- TEACHER UPLOAD PANEL -->
+      <!-- TEACHER UPLOAD PANEL (WORD / PDF) -->
       <div id="teacherPanel" class="card hidden">
-        <h3>Upload Reading Material & Quiz</h3>
+        <h3>Upload Reading Material &amp; Questionnaire</h3>
         <div class="row">
-          <div><label>Title</label><input id="matTitle" placeholder="Lesson Title" /></div>
+          <div><label>Lesson Title</label><input id="matTitle" placeholder="e.g., Linear Equations" /></div>
+          <div><label>Grade Level</label><select id="matGrade" onchange="toggleCustomGrade()"><option value="">Loading...</option></select><input id="matGradeCustom" class="hidden" style="margin-top:6px;" placeholder="Enter grade (e.g., 7 or Grade 8)" /></div>
           <div>
             <label>Subject</label>
-            <select id="matSubject">
+            <select id="matSubject" onchange="toggleCustomSubject()">
               <option>Mathematics</option><option>Science</option><option>English</option>
               <option>Filipino</option><option>Araling Panlipunan</option><option>MAPEH</option>
               <option>TLE</option><option>Values Education</option>
+              <option value="__custom__">Other / Custom...</option>
             </select>
+            <input id="matSubjectCustom" class="hidden" style="margin-top:6px;" placeholder="Enter subject (e.g., math, tle)" />
           </div>
         </div>
-        <label>Reading Content (HTML or plain text)</label>
-        <textarea id="matContent" rows="4" placeholder="Paste lesson text here..."></textarea>
-        <label>Quiz JSON Array</label>
-        <textarea id="matQuiz" rows="4">[{"q_id":"Q1","question":"2 + 2 = ?","choices":["3","4","5"],"answer_index":1,"points":1}]</textarea>
-        <button onclick="uploadMaterial()">Save to Drive & Index</button>
+
+        <label>1. Reading Material (Word .docx or PDF .pdf)</label>
+        <input id="readingFileInput" type="file" accept=".pdf,.docx" />
+        <div class="hint">Displayed to students as-is, with a Download button.</div>
+
+        <label>2. Questionnaire (Word .docx or PDF .pdf)</label>
+        <input id="quizFileInput" type="file" accept=".pdf,.docx" onchange="handleQuizFileSelect(event)" />
+        <div class="hint">Format items as: <strong>1. Question</strong>, choices <strong>A. / B. / C. / D.</strong>, and <strong>Answer: B</strong>. Automatically converted into an interactive quiz below; original file is also downloadable.</div>
+
+        <div id="quizPreviewWrap" class="hidden">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;">
+            <strong id="quizPreviewCount">Parsed Questions: 0</strong>
+            <small style="color:var(--muted);">Click the correct answer for each item</small>
+          </div>
+          <div id="quizPreviewBox" class="preview-box"></div>
+        </div>
+
+        <button id="uploadBtn" onclick="uploadMaterial()">Upload &amp; Publish Lesson</button>
+        <p id="uploadStatus" style="font-size:.85rem;color:var(--muted);margin-bottom:0;"></p>
       </div>
 
       <!-- MATERIALS LIST -->
@@ -130,13 +158,23 @@
         <div id="materialsList" style="margin-top:10px;"></div>
       </div>
 
-      <!-- READER & QUIZ VIEW -->
+      <!-- READER & INTERACTIVE QUIZ VIEW -->
       <div id="readerView" class="card hidden">
         <button class="secondary" onclick="closeReader()" style="width:auto;margin:0 0 10px;">← Back</button>
         <h2 id="readTitle"></h2>
-        <div id="readBody" style="line-height:1.6;"></div>
-        <div id="quizArea"></div>
-        <button onclick="submitQuiz()">Submit Quiz</button>
+
+        <div id="downloadBar" class="dl-bar"></div>
+
+        <div id="readFrameWrap" class="hidden">
+          <h3>Reading Material</h3>
+          <iframe id="readFrame" class="viewer-frame" title="Reading Material Viewer"></iframe>
+        </div>
+
+        <div id="quizSectionWrap" class="hidden" style="margin-top:18px;">
+          <h3>Interactive Quiz</h3>
+          <div id="quizArea"></div>
+          <button onclick="submitQuiz()">Submit Quiz</button>
+        </div>
       </div>
     </div>
   </div>
@@ -145,6 +183,11 @@
 const API_URL = 'https://script.google.com/macros/s/AKfycbwXwYRVaVl4Mvzxf-tL2ZTuy1EdhYmvqM_ZQkwkWGaGyf9JTkAoQ6j0Mfux4B7c6spZmw/exec';
 let currentUser = JSON.parse(localStorage.getItem('ec_user') || 'null');
 let activeMaterial = null;
+let parsedQuizItems = [];
+
+if (window.pdfjsLib) {
+  pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+}
 
 function isTeacher(user) {
   return String(user?.role || '').trim().toLowerCase() === 'teacher';
@@ -172,6 +215,15 @@ function toggleRegFields() {
   document.getElementById('regSectionWrap').classList.toggle('hidden', !isStu);
   document.getElementById('regEmailWrap').classList.toggle('hidden', isStu);
   document.getElementById('regSubjectWrap').classList.toggle('hidden', isStu);
+  document.getElementById('regGradeLabel').textContent = isStu
+    ? 'Student Grade Level'
+    : 'Assigned Grade Level(s)';
+  document.getElementById('regGrade').placeholder = isStu
+    ? 'e.g., 8 (or 8,10 if multigrade)'
+    : 'e.g., 8 or 8,10';
+  document.getElementById('regGradeHint').textContent = isStu
+    ? 'Enter the grade level of the student(s) so matching lessons appear.'
+    : 'Enter all grade levels you teach (comma-separated for multigrade).';
 }
 
 async function register() {
@@ -190,6 +242,12 @@ async function register() {
     section: document.getElementById('regSection').value.trim(),
     pin: document.getElementById('regPin').value.trim()
   };
+
+  if (!payload.name || !payload.grade_level || !payload.pin) {
+    msgEl.style.color = '#dc2626';
+    msgEl.textContent = 'Please fill in your name, grade level, and PIN.';
+    return;
+  }
 
   try {
     const res = await api(payload);
@@ -213,10 +271,7 @@ window.addEventListener('online', () => { updateStatus(); flushQueue(); });
 window.addEventListener('offline', updateStatus);
 
 async function api(payload) {
-  const res = await fetch(API_URL, {
-    method: 'POST',
-    body: JSON.stringify(payload)
-  });
+  const res = await fetch(API_URL, { method: 'POST', body: JSON.stringify(payload) });
   return res.json();
 }
 
@@ -253,10 +308,174 @@ function renderApp() {
   document.getElementById('userMeta').textContent =
     `${String(currentUser.role || '').toUpperCase()} • ${currentUser.grade_level} • ${currentUser.subject || currentUser.section}`;
   document.getElementById('teacherPanel').classList.toggle('hidden', !isTeacher(currentUser));
+  if (isTeacher(currentUser)) {
+    populateTeacherUploadSelectors(currentUser);
+  }
   loadMaterials();
   flushQueue();
 }
 
+/* ---------- FILE READING & AUTO QUIZ PARSING ---------- */
+function fileToBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve({
+      name: file.name,
+      mimeType: file.type || (file.name.toLowerCase().endsWith('.pdf') ? 'application/pdf' : 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'),
+      base64: reader.result.split(',')[1]
+    });
+    reader.onerror = reject;
+    reader.readAsDataURL(file);
+  });
+}
+
+async function extractTextFromFile(file) {
+  const lower = file.name.toLowerCase();
+  const buf = await file.arrayBuffer();
+  if (lower.endsWith('.docx')) {
+    const res = await mammoth.extractRawText({ arrayBuffer: buf });
+    return res.value || '';
+  }
+  if (lower.endsWith('.pdf')) {
+    const pdf = await pdfjsLib.getDocument({ data: buf }).promise;
+    let out = '';
+    for (let i = 1; i <= pdf.numPages; i++) {
+      const page = await pdf.getPage(i);
+      const tc = await page.getTextContent();
+      out += tc.items.map(it => it.str).join(' ') + '
+';
+    }
+    return out;
+  }
+  return '';
+}
+
+function parseQuestionnaireText(raw) {
+  const normalized = raw
+    .replace(/
+/g, '
+')
+    .replace(/([A-D][\.\)])\s*/g, '
+$1 ')
+    .replace(/(Answer|Ans)\s*[:\-]\s*/gi, '
+Answer: ');
+
+  const lines = normalized.split('
+').map(l => l.trim()).filter(Boolean);
+  const questions = [];
+  let current = null;
+
+  for (const line of lines) {
+    const qMatch = line.match(/^(\d+)[\.\)]\s*(.+)$/);
+    const cMatch = line.match(/^([A-D])[\.\)]\s*(.+)$/i);
+    const aMatch = line.match(/^Answer:\s*([A-D])/i);
+
+    if (qMatch && !cMatch) {
+      if (current && current.choices.length) questions.push(current);
+      current = { q_id: 'Q' + (questions.length + 1), question: qMatch[2].trim(), choices: [], answer_index: 0, points: 1 };
+    } else if (cMatch && current) {
+      current.choices.push(cMatch[2].trim());
+    } else if (aMatch && current) {
+      const idx = aMatch[1].toUpperCase().charCodeAt(0) - 65;
+      if (idx >= 0) current.answer_index = idx;
+    } else if (current && !current.choices.length) {
+      current.question += ' ' + line;
+    }
+  }
+  if (current && current.choices.length) questions.push(current);
+  return questions;
+}
+
+async function handleQuizFileSelect(e) {
+  const file = e.target.files[0];
+  if (!file) return;
+  const wrap = document.getElementById('quizPreviewWrap');
+  const box = document.getElementById('quizPreviewBox');
+  wrap.classList.remove('hidden');
+  box.innerHTML = '<em>Reading questionnaire and converting to interactive quiz...</em>';
+
+  try {
+    const text = await extractTextFromFile(file);
+    parsedQuizItems = parseQuestionnaireText(text);
+    renderQuizPreview();
+  } catch (err) {
+    box.innerHTML = `<span style="color:#dc2626;">Could not auto-parse this file (${err.message}). It will still be saved for student download.</span>`;
+    parsedQuizItems = [];
+  }
+}
+
+function renderQuizPreview() {
+  const countEl = document.getElementById('quizPreviewCount');
+  const box = document.getElementById('quizPreviewBox');
+  countEl.textContent = `Parsed Questions: ${parsedQuizItems.length}`;
+  if (!parsedQuizItems.length) {
+    box.innerHTML = '<small style="color:#64748b;">No numbered multiple-choice items detected. Use format: 1. Question / A. Choice / Answer: A</small>';
+    return;
+  }
+  box.innerHTML = parsedQuizItems.map((q, qi) => `
+    <div style="border-bottom:1px solid var(--border);padding:8px 0;">
+      <strong>${qi + 1}. ${q.question}</strong>
+      ${q.choices.map((c, ci) => `
+        <label class="choice">
+          <input type="radio" name="prev_${qi}" ${q.answer_index === ci ? 'checked' : ''} onchange="parsedQuizItems[${qi}].answer_index = ${ci}" />
+          ${String.fromCharCode(65 + ci)}. ${c}
+        </label>
+      `).join('')}
+    </div>
+  `).join('');
+}
+
+async function uploadMaterial() {
+  const title = document.getElementById('matTitle').value.trim();
+  const gradeSel = document.getElementById('matGrade').value;
+  const grade = (gradeSel === '__custom__'
+    ? document.getElementById('matGradeCustom').value.trim()
+    : gradeSel.trim()) || String(currentUser.grade_level || '').split(',')[0].trim();
+  const subjSel = document.getElementById('matSubject').value;
+  const subject = subjSel === '__custom__'
+    ? document.getElementById('matSubjectCustom').value.trim()
+    : subjSel;
+  const readingFile = document.getElementById('readingFileInput').files[0];
+  const quizFile = document.getElementById('quizFileInput').files[0];
+  const statusEl = document.getElementById('uploadStatus');
+  const btn = document.getElementById('uploadBtn');
+
+  if (!title) return alert('Please enter a Lesson Title.');
+  if (!readingFile && !quizFile) return alert('Please choose a Reading Material and/or Questionnaire file.');
+
+  btn.disabled = true;
+  statusEl.textContent = 'Uploading files to Google Drive... please wait.';
+
+  try {
+    const payload = {
+      title,
+      grade_level: grade,
+      subject,
+      reading_file: readingFile ? await fileToBase64(readingFile) : null,
+      quiz_file: quizFile ? await fileToBase64(quizFile) : null,
+      quiz: parsedQuizItems
+    };
+
+    const res = await api({ action: 'uploadMaterial', user: currentUser, payload });
+    if (res.ok) {
+      statusEl.textContent = `Uploaded! ID: ${res.material_id}`;
+      document.getElementById('matTitle').value = '';
+      document.getElementById('readingFileInput').value = '';
+      document.getElementById('quizFileInput').value = '';
+      document.getElementById('quizPreviewWrap').classList.add('hidden');
+      parsedQuizItems = [];
+      loadMaterials();
+    } else {
+      statusEl.textContent = 'Error: ' + res.error;
+    }
+  } catch (err) {
+    statusEl.textContent = 'Upload failed: ' + err.message;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+/* ---------- MATERIALS LIST & READER ---------- */
 async function loadMaterials() {
   const cacheKey = 'ec_materials_cache';
   let list = JSON.parse(localStorage.getItem(cacheKey) || '[]');
@@ -297,41 +516,120 @@ async function openMaterial(materialId) {
   if (!mat) return alert('Material not cached yet. Connect online once to download.');
   activeMaterial = mat;
   document.getElementById('readTitle').textContent = mat.title;
-  document.getElementById('readBody').innerHTML = mat.reading_content || '';
-  document.getElementById('quizArea').innerHTML = (mat.quiz || []).map((q, idx) => `
-    <div class="quiz-q">
-      <strong>${idx + 1}. ${q.question}</strong>
-      ${q.choices.map((c, ci) => `
-        <label class="choice"><input type="radio" name="${q.q_id}" value="${ci}" /> ${c}</label>
-      `).join('')}
-    </div>
-  `).join('');
+
+  // Download buttons for both original files
+  const dlBar = document.getElementById('downloadBar');
+  let dlHtml = '';
+  if (mat.reading_download_url) {
+    dlHtml += `<a href="${mat.reading_download_url}" target="_blank" rel="noopener">⬇ Download Reading Material</a>`;
+  }
+  if (mat.quiz_download_url) {
+    dlHtml += `<a href="${mat.quiz_download_url}" target="_blank" rel="noopener">⬇ Download Original Questionnaire</a>`;
+  }
+  dlBar.innerHTML = dlHtml;
+
+  // Embedded Reading Material Viewer (as-is)
+  const frameWrap = document.getElementById('readFrameWrap');
+  const frame = document.getElementById('readFrame');
+  if (mat.reading_preview_url) {
+    frame.src = mat.reading_preview_url;
+    frameWrap.classList.remove('hidden');
+  } else {
+    frameWrap.classList.add('hidden');
+  }
+
+  // Interactive Quiz Section
+  const quizWrap = document.getElementById('quizSectionWrap');
+  const quizItems = mat.quiz || [];
+  if (quizItems.length) {
+    document.getElementById('quizArea').innerHTML = quizItems.map((q, idx) => `
+      <div class="quiz-q">
+        <strong>${idx + 1}. ${q.question}</strong>
+        ${q.choices.map((c, ci) => `
+          <label class="choice"><input type="radio" name="${q.q_id}" value="${ci}" /> ${String.fromCharCode(65 + ci)}. ${c}</label>
+        `).join('')}
+      </div>
+    `).join('');
+    quizWrap.classList.remove('hidden');
+  } else {
+    quizWrap.classList.add('hidden');
+  }
+
   document.getElementById('readerView').classList.remove('hidden');
 }
 
 function closeReader() {
   document.getElementById('readerView').classList.add('hidden');
+  document.getElementById('readFrame').src = '';
 }
 
-async function uploadMaterial() {
-  const payload = {
-    title: document.getElementById('matTitle').value.trim(),
-    grade_level: currentUser.grade_level,
-    subject: document.getElementById('matSubject').value,
-    reading_content: document.getElementById('matContent').value,
-    quiz: JSON.parse(document.getElementById('matQuiz').value || '[]')
-  };
-  const res = await api({ action: 'uploadMaterial', user: currentUser, payload });
-  alert(res.ok ? 'Uploaded! ID: ' + res.material_id : res.error);
-  loadMaterials();
+function toggleCustomGrade() {
+  const isCustom = document.getElementById('matGrade').value === '__custom__';
+  document.getElementById('matGradeCustom').classList.toggle('hidden', !isCustom);
+}
+
+function toggleCustomSubject() {
+  const isCustom = document.getElementById('matSubject').value === '__custom__';
+  document.getElementById('matSubjectCustom').classList.toggle('hidden', !isCustom);
+}
+
+function populateTeacherUploadSelectors(user) {
+  const grades = String(user.grade_level || '')
+    .split(',')
+    .map(g => g.trim())
+    .filter(Boolean);
+  const gradeSelect = document.getElementById('matGrade');
+  const defaultGrades = ['Grade 7', 'Grade 8', 'Grade 9', 'Grade 10', '7', '8', '9', '10'];
+  const options = Array.from(new Set([...grades, ...defaultGrades]));
+  gradeSelect.innerHTML =
+    options.map(g => `<option value="${g}">${g}</option>`).join('') +
+    '<option value="__custom__">Other / Custom...</option>';
+  if (grades.length) {
+    gradeSelect.value = grades[0];
+  }
+  toggleCustomGrade();
+
+  const subjSelect = document.getElementById('matSubject');
+  const userSubjs = String(user.subject || '')
+    .split(',')
+    .map(s => s.trim().toLowerCase())
+    .filter(Boolean);
+  const matched = Array.from(subjSelect.options).find(
+    opt => userSubjs.includes(opt.value.toLowerCase())
+  );
+  if (matched) {
+    subjSelect.value = matched.value;
+  }
+  toggleCustomSubject();
 }
 
 async function shareMaterial(id, grade, subject) {
+  const grades = String(currentUser.grade_level || '').split(',').map(g => g.trim()).filter(Boolean);
+  const subjs = String(currentUser.subject || '').split(',').map(s => s.trim()).filter(Boolean);
+  const defaultGrade = grades.includes(grade) ? grade : (grades[0] || grade);
+  const defaultSubj = subjs.some(s => s.toLowerCase() === String(subject).toLowerCase())
+    ? subject
+    : (subjs[0] || subject);
+
+  const targetGrade = prompt(
+    `Share to Grade Level (your assigned: ${currentUser.grade_level}):`,
+    defaultGrade
+  );
+  if (!targetGrade) return;
+
+  const targetSubject = prompt(
+    `Share to Subject (your assigned: ${currentUser.subject}):`,
+    defaultSubj
+  );
+  if (!targetSubject) return;
+
   const res = await api({
     action: 'shareMaterial', user: currentUser,
-    material_id: id, target_grade: grade, target_subject: subject
+    material_id: id,
+    target_grade: targetGrade.trim(),
+    target_subject: targetSubject.trim()
   });
-  alert(res.ok ? 'Shared with co-teachers in ' + grade + ' ' + subject : res.error);
+  alert(res.ok ? `Shared with co-teachers in ${targetGrade.trim()} • ${targetSubject.trim()}` : res.error);
 }
 
 async function submitQuiz() {
@@ -369,7 +667,6 @@ async function submitQuiz() {
     } catch {}
   }
 
-  // Queue offline
   const q = JSON.parse(localStorage.getItem('ec_queue') || '[]');
   q.push(tx);
   localStorage.setItem('ec_queue', JSON.stringify(q));
